@@ -1,37 +1,59 @@
 import requests
 import allure
 import pytest
-from data import Data
+from data import ResponseMessages
 from urls import Urls
-from helpers import create_random_login, create_random_password, create_random_firstname
 
 
 class TestCourierLogin:
 
     @allure.title('Проверка успешной аутентификации курьера при вводе валидных данных')
     @allure.description('Happy path. Проверяются код и тело ответа.')
-    def test_courier_login_success(self):
-        response = requests.post(Urls.URL_courier_login, data=Data.valid_courier_data)
-        assert response.status_code == 200 and 'id' in response.text
+    def test_courier_login_success(self, created_courier):
+        login_payload = {
+            'login': created_courier['login'],
+            'password': created_courier['password']
+        }
+        response = requests.post(Urls.COURIER_LOGIN, json=login_payload)
 
-    @allure.title('Проверка получения ошибки аутентификации курьера при вводе невалидных данных')
-    @allure.description('В тест по очереди передаются наборы данных с несуществующим логином или неверным паролем. '
-                        'Проверяются код и тело ответа.')
-    @pytest.mark.parametrize('nonexistent_credentials', [
-        {'login': create_random_login(), 'password': create_random_password()},
-        Data.courier_data_with_wrong_password
-    ])
-    def test_courier_login_nonexistent_data_not_found(self, nonexistent_credentials):
-        response = requests.post(Urls.URL_courier_login, data=nonexistent_credentials)
-        assert response.status_code == 404 and response.json() == {'message': 'Учетная запись не найдена'}
+        assert response.status_code == 200
+        assert 'id' in response.json()
 
-    @allure.title('Проверка получения ошибки аутентификации курьера с пустым полем логина или пароля')
-    @allure.description('В тест по очереди передаются наборы данных с пустым логином или паролем. '
+    @allure.title('Проверка ошибки аутентификации курьера с неверным паролем')
+    @allure.description('Курьер создаётся перед тестом. Проверяются код и тело ответа при неверном пароле.')
+    def test_courier_login_with_wrong_password_not_found(self, created_courier):
+        payload = {
+            'login': created_courier['login'],
+            'password': f'{created_courier["password"]}_wrong'
+        }
+        response = requests.post(Urls.COURIER_LOGIN, json=payload)
+
+        assert response.status_code == 404
+        assert response.json()['message'] == ResponseMessages.COURIER_ACCOUNT_NOT_FOUND
+
+    @allure.title('Проверка ошибки аутентификации несуществующего курьера')
+    @allure.description('Проверяются код и тело ответа при вводе несуществующей пары логин-пароль.')
+    def test_courier_login_nonexistent_courier_not_found(self, created_courier):
+        payload = {
+            'login': f'{created_courier["login"]}_wrong',
+            'password': created_courier['password']
+        }
+        response = requests.post(Urls.COURIER_LOGIN, json=payload)
+
+        assert response.status_code == 404
+        assert response.json()['message'] == ResponseMessages.COURIER_ACCOUNT_NOT_FOUND
+
+    @allure.title('Проверка ошибки аутентификации курьера с пустым обязательным полем')
+    @allure.description('Курьер создаётся перед тестом. В запросе по очереди передаётся пустой логин или пароль. '
                         'Проверяются код и тело ответа.')
-    @pytest.mark.parametrize('empty_credentials', [
-        {'login': '', 'password': create_random_password()},
-        {'login': Data.valid_login, 'password': ''}
-    ])
-    def test_courier_login_empty_credentials_bad_request(self, empty_credentials):
-        response = requests.post(Urls.URL_courier_login, data=empty_credentials)
-        assert response.status_code == 400 and response.json() == {'message': 'Недостаточно данных для входа'}
+    @pytest.mark.parametrize('empty_field', ['login', 'password'])
+    def test_courier_login_with_empty_required_field_bad_request(self, created_courier, empty_field):
+        payload = {
+            'login': created_courier['login'],
+            'password': created_courier['password']
+        }
+        payload[empty_field] = ''
+        response = requests.post(Urls.COURIER_LOGIN, json=payload)
+
+        assert response.status_code == 400
+        assert response.json()['message'] == ResponseMessages.NOT_ENOUGH_DATA_TO_LOGIN
